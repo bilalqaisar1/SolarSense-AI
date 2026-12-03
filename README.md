@@ -1,1 +1,226 @@
-"# SolarSense-AI" 
+# SolarSense AI
+
+A multi-modal solar panel fault and thermal inspector. Upload a picture of a solar panel and get its condition, the probability of every class, and a heatmap showing what the model based its answer on.
+
+**Status:** Model 1 (RGB condition classifier) is built end to end. That covers data preparation, honest evaluation, Colab training, a FastAPI service and a Next.js web app. Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+
+## What works today
+
+- Upload an RGB photo of a panel and get one of 6 conditions: bird droppings, clean, dusty, visible electrical damage symptoms, physical damage or snow covered.
+- See the probabilities for all 6 classes, plus a Grad-CAM heatmap with an opacity slider.
+- The app shows whether a trained model is installed. If none is installed, it explains what to do instead of failing.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    D["Faulty_solar_panel/ (raw images, read-only)"] --> P["solarsense-ml prepare-data<br/>de-duplicate, group, split, gold set"]
+    P --> Z["bundle.zip on Google Drive"]
+    Z --> C["Colab GPU<br/>solarsense-ml train"]
+    C --> A["models/rgb_condition/VERSION<br/>weights.pt + model_card.json"]
+    A --> B["FastAPI backend<br/>model registry + validation"]
+    F["Next.js frontend"] -- "POST /api/v1/inspections/rgb-condition" --> B
+```
+
+The repo has three parts:
+
+- **`ml/`** is the Python package `solarsense_ml`. It holds everything about data, training, evaluation and inference. Each model is a *task* (a small module plus a YAML config), so later models reuse the same code.
+- **`backend/`** is the FastAPI app. It loads the installed models at startup, validates uploads and returns JSON.
+- **`frontend/`** is the Next.js (React, TypeScript, Tailwind) web app.
+
+## Repository layout
+
+```
+├── ml/
+│   ├── src/solarsense_ml/
+│   │   ├── tasks/         one module per model: class map, display names, notes
+│   │   ├── data/          hashing, de-dup manifest, group splits, gold set, dataset, transforms
+│   │   ├── models/        timm backbone factory
+│   │   ├── training/      config, training loop, CV / naive / final runs, metrics
+│   │   ├── evaluation/    gold-test evaluation, Grad-CAM, DINOv2 baseline
+│   │   ├── inference/     model artifact format, single-image predictor, heatmap PNG
+│   │   ├── pipeline.py    one-command experiment (train --mode all)
+│   │   ├── bundle.py      zip for Colab
+│   │   └── cli.py         the solarsense-ml command
+│   ├── configs/rgb_condition/        efficientnet_b0.yaml, convnext_tiny.yaml
+│   ├── notebooks/train_rgb_condition_colab.ipynb
+│   └── tests/
+├── backend/
+│   ├── app/
+│   │   ├── main.py        create_app(); models load at startup
+│   │   ├── core/          settings (SOLARSENSE_* environment variables)
+│   │   ├── api/v1/routes/ health, models, inspections
+│   │   ├── schemas/       response models
+│   │   └── services/      model registry, image validation
+│   └── tests/
+├── frontend/              Next.js app: src/app (pages), src/components, src/lib/api.ts
+├── scripts/audit_dataset.py   read-only dataset audit
+├── docs/                  project plan and implementation plans
+├── models/                trained models go here (git-ignored)
+├── data/processed/        generated manifests and gold set (git-ignored)
+└── Faulty_solar_panel/    raw dataset (git-ignored, never modified)
+```
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
+- Node.js 20 or newer (tested with 24) and npm.
+- A Google account, for training on Colab. The free T4 GPU is enough; you don't need a local GPU.
+- The dataset folder `Faulty_solar_panel/` at the repo root. It is not in git.
+
+## Setup
+
+```bash
+uv sync                                  # Python environment for ml + backend (CPU PyTorch)
+cd frontend && npm install && cd ..
+```
+
+## Model 1, step by step
+
+### 1. Prepare the data
+
+```bash
+uv run solarsense-ml prepare-data --task rgb_condition --data-root Faulty_solar_panel --out data/processed/rgb_condition
+```
+
+This step only reads the images; it never changes them. It does four things:
+
+- Finds exact and near duplicates (MD5 and a perceptual hash).
+- Drops the extra copies and any image that was filed under two classes.
+- Groups look-alike photos so a group never ends up on both sides of a split.
+- Splits off a gold test set (25%, so the spec's 150–250 hand-checked images) and makes 5 cross-validation folds from the rest.
+
+On the current dataset this gives: 885 images → 705 usable (169 duplicates, 11 label conflicts) → 176 gold test images and 529 for training.
+
+### 2. Review the gold test set (manual, about 45–60 minutes)
+
+The final score is reported on the gold set, so its labels must be right.
+
+1. Open `data/processed/rgb_condition/gold_review.html` in a browser to see every gold image with its current label.
+2. Edit `data/processed/rgb_condition/gold_review.csv`:
+   - Fill `verified_label` only where the label is wrong. Use one of `bird_drop`, `clean`, `dusty`, `electrical_damage`, `physical_damage`, `snow_covered`.
+   - Write `drop` for an image that should not be used at all.
+   - Leave correct rows empty. `notes` is free text.
+3. Save it as CSV. Re-running `prepare-data` with the same settings keeps your edits. With different settings, the gold set changes, and edits for images that leave it are dropped.
+
+### 3. Train on Google Colab
+
+1. Build the upload bundle. Do this *after* the gold review, because the bundle includes `gold_review.csv`:
+   ```bash
+   uv run solarsense-ml bundle --task rgb_condition --data-root Faulty_solar_panel --out solarsense_rgb_condition_bundle.zip
+   ```
+   The zip is about 320 MB and holds the code, the prepared splits and the images.
+2. In Google Drive, create a folder `SolarSense` in My Drive and upload the zip into it: `MyDrive/SolarSense/solarsense_rgb_condition_bundle.zip`.
+3. In Colab, open `ml/notebooks/train_rgb_condition_colab.ipynb` (File > Upload notebook). Choose Runtime > Change runtime type > T4 GPU, then Runtime > Run all. Allow Drive access when asked.
+4. Wait about 20–35 minutes. The notebook prints the three scores (see [How results are reported](#how-results-are-reported)), the confusion matrix and Grad-CAM examples. Everything is saved to Drive, so a disconnect loses nothing:
+   - `MyDrive/SolarSense/runs/rgb_condition/<stamp>-efficientnet_b0/` holds the metrics and plots.
+   - `MyDrive/SolarSense/models/rgb_condition/<version>/` holds the trained model (`weights.pt` and `model_card.json`).
+
+   The notebook also runs the DINOv2 baseline. To compare ConvNeXt-Tiny as well, set `RUN_CONVNEXT = True` in its cell.
+
+### 4. Install the model
+
+From Drive, download the `<version>` folder into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
+
+The API serves the newest version (folder names start with the date). To serve a different one, set `SOLARSENSE_RGB_CONDITION_VERSION` in `backend/.env` (see [backend/.env.example](backend/.env.example)).
+
+### 5. Run the app
+
+Use two terminals:
+
+```bash
+uv run uvicorn app.main:app --app-dir backend --reload     # API on http://localhost:8000, docs at /docs
+```
+
+```bash
+cd frontend && npm run dev                                  # web app on http://localhost:3000
+```
+
+Open http://localhost:3000, click **Inspect photo**, drop in a panel photo and press **Analyze**. Keep **Explain (heatmap)** on to see where the model looked.
+
+To point the frontend at another API address, copy `frontend/.env.example` to `frontend/.env.local` and edit it.
+
+## How results are reported
+
+Every model reports three numbers, so duplicate leakage cannot inflate the result:
+
+- **Naive random split.** An 80/20 split with the duplicates left in. This score looks high but is inflated; it is reported only to show how big the leakage effect is.
+- **Group cross-validation.** 5 folds with look-alike photos kept together, reported as mean ± std. This is the development score. It is slightly optimistic (by roughly 0.02), because each fold keeps its best epoch as judged on that same fold.
+- **Gold test set.** Hand-checked, and never used for training or model choice. Reported as macro-F1 and accuracy with a bootstrap 95% confidence interval. This is the headline number.
+
+A frozen DINOv2 + logistic regression baseline is scored on the same folds and gold set. Macro-F1 is the main metric because the classes are imbalanced. Physical damage has only 12 gold images, so its per-class score is uncertain.
+
+## API
+
+The base URL is `http://localhost:8000`, with interactive docs at `/docs`.
+
+- `GET /api/v1/health` returns `{"status": "ok", "models": {"rgb_condition": {"available": true, "version": "..."}}}`.
+- `GET /api/v1/models` returns the model cards of the loaded models: classes, version and metrics.
+- `POST /api/v1/inspections/rgb-condition?explain=true` takes a multipart field `file` and returns:
+
+```json
+{
+  "model": {"task": "rgb_condition", "version": "20261210-1400-efficientnet_b0", "backbone": "efficientnet_b0"},
+  "prediction": {"label": "dusty", "display_name": "Dusty", "confidence": 0.91},
+  "probabilities": [{"label": "dusty", "display_name": "Dusty", "probability": 0.91}, "... 6 entries, most likely first"],
+  "heatmap_png": "data:image/png;base64,... (only with explain=true; same aspect ratio as the upload, edges the model did not see are dimmed)",
+  "notes": ["RGB photos only show visible symptoms. ..."],
+  "inference_ms": 140
+}
+```
+
+Errors return `{"detail": "..."}`:
+
+- 413: the file is over 10 MB.
+- 415: not a JPEG, PNG, WEBP or BMP image.
+- 422: the image is damaged and can't be decoded.
+- 503: no model is installed yet.
+
+Here is an example with curl:
+
+```bash
+curl -F "file=@Faulty_solar_panel/Dusty/Dust (1).jpg" "http://localhost:8000/api/v1/inspections/rgb-condition"
+```
+
+## Other commands
+
+Every command accepts `--help`.
+
+- `uv run solarsense-ml train --mode all|cv|naive|final ...` trains locally. It works on CPU but is slow; use Colab for real runs.
+- `uv run solarsense-ml evaluate --artifact models/rgb_condition/<version> --gold data/processed/rgb_condition/gold_review.csv --data-root Faulty_solar_panel --out reports/eval` re-scores a model on the gold set.
+- `uv run solarsense-ml baseline-dinov2 --manifest ... --gold ... --data-root Faulty_solar_panel --out reports/dinov2` runs the DINOv2 baseline.
+- `uv run python scripts/audit_dataset.py` runs the read-only dataset audit and writes `reports/dataset_audit/audit_report.csv`.
+
+## Tests
+
+```bash
+uv run pytest                                    # ML + API tests: synthetic data, CPU, about 1 minute
+cd frontend && npm run lint && npm run build
+```
+
+## Adding the next model
+
+- **Another image classifier** (for example Model 5, thermal faults, or Model 6, EL defects):
+  - Add `ml/src/solarsense_ml/tasks/<task>.py` (class map, display names, notes) and register it in `tasks/__init__.py`.
+  - Add `ml/configs/<task>/<backbone>.yaml`.
+  - `prepare-data`, `train`, `evaluate` and `bundle` then work unchanged. Copy the Colab notebook and change the task name.
+  - The API's model registry loads `models/<task>/<version>/` automatically.
+  - Add a route in `backend/app/api/v1/routes/inspections.py` and a page under `frontend/src/app/inspect/`.
+- **Detectors and segmenters** (Models 2, 3, 4 and 7, planned with Ultralytics YOLO11) need their own trainer and predictor. They plug into the same model-folder layout, registry, API and frontend structure.
+
+## Roadmap
+
+- Model 2: RGB defect detector.
+- Model 3: panel segmentation and coverage.
+- Model 4: thermal panel detector.
+- Model 5: thermal fault classifier.
+- Model 6: EL defect model.
+- Model 7: RGB + thermal fusion detector.
+
+Datasets, timeline and evaluation plans for each are in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+
+## Limits of Model 1
+
+- An RGB photo shows only visible symptoms. "Visible electrical damage symptoms" means burn marks or discolouration you can see. Hidden electrical faults need thermal or EL imaging (Models 4–6).
+- It was trained on about 700 unique photos collected from the web. Expect lower accuracy on very different cameras, angles or lighting.
+- Predictions support an inspection; they do not replace a certified one.

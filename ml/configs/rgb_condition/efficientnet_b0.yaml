@@ -1,0 +1,15 @@
+# Model 1 — RGB condition classifier, primary configuration.
+task: rgb_condition
+backbone: efficientnet_b0
+pretrained: true
+img_size: 224
+epochs: 30
+batch_size: 32
+lr: 3.0e-4
+weight_decay: 0.05
+label_smoothing: 0.1
+early_stopping_patience: 7
+num_workers: 2
+seed: 42
+mixed_precision: true
+class_weighting: true

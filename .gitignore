@@ -1,0 +1,36 @@
+# --- Data & generated outputs (never committed) ---
+Faulty_solar_panel/
+data/
+runs/
+reports/
+models/*
+!models/.gitkeep
+*.zip
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# --- Node / Next.js ---
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+
+# --- Env & editor ---
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Local agent scratch ---
+.superpowers/
