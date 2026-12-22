@@ -2,7 +2,7 @@
 
 A multi-modal solar panel fault and thermal inspector. Upload a picture of a solar panel and get its condition, the probability of every class, and a heatmap showing what the model based its answer on.
 
-**Status:** Model 1 (RGB condition classifier) is built end to end. That covers data preparation, honest evaluation, Colab training, a FastAPI service and a Next.js web app. Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+**Status:** Model 1 (RGB condition classifier) is built end to end. That covers data preparation, honest evaluation, Colab or local-GPU training, a FastAPI service and a Next.js web app. The first trained model is installed and served; see [Model 1 results](#model-1-results). Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
 
 ## What works today
 
@@ -40,10 +40,11 @@ The repo has three parts:
 │   │   ├── evaluation/    gold-test evaluation, Grad-CAM, DINOv2 baseline
 │   │   ├── inference/     model artifact format, single-image predictor, heatmap PNG
 │   │   ├── pipeline.py    one-command experiment (train --mode all)
-│   │   ├── bundle.py      zip for Colab
+│   │   ├── bundle.py      zip for Colab or a local GPU
 │   │   └── cli.py         the solarsense-ml command
 │   ├── configs/rgb_condition/        efficientnet_b0.yaml, convnext_tiny.yaml
 │   ├── notebooks/train_rgb_condition_colab.ipynb
+│   ├── gpu_kit/           Claude Code instructions for training on a local NVIDIA GPU
 │   └── tests/
 ├── backend/
 │   ├── app/
@@ -118,11 +119,13 @@ The final score is reported on the gold set, so its labels must be right.
 
    The notebook also runs the DINOv2 baseline. To compare ConvNeXt-Tiny as well, set `RUN_CONVNEXT = True` in its cell.
 
+**Or train on a local NVIDIA GPU with Claude Code.** The same bundle has `TRAINING_PROMPT.md`, `CLAUDE.md` and `START_HERE.md` at its root (from [ml/gpu_kit/](ml/gpu_kit/)), plus `SHA256SUMS_data.txt`. Copy the zip to the GPU machine and follow `START_HERE.md`. Claude Code sets up CUDA PyTorch, runs a smoke test, then runs the same `train --mode all` pipeline and the DINOv2 baseline. It writes `TRAINING_REPORT.md` and packs `solarsense_model1_results_<stamp>.zip`. That zip mirrors this repo's `models/` and `runs/` folders, so it extracts straight into the repo root. On an RTX 3070 laptop the first run took about 2 hours. Loading images, not the GPU, was the bottleneck; see [docs/model1/results.md](docs/model1/results.md).
+
 ### 4. Install the model
 
 From Drive, download the `<version>` folder into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
 
-The API serves the newest version (folder names start with the date). To serve a different one, set `SOLARSENSE_RGB_CONDITION_VERSION` in `backend/.env` (see [backend/.env.example](backend/.env.example)).
+If there are several versions, the API serves the one with the best **group cross-validation** macro-F1 recorded in its `model_card.json`. It never ranks by the gold test score, because that would be model selection on the test set. Versions without scores, such as smoke runs, rank last, and ties go to the newest. A folder missing `weights.pt` (for example a half-finished download) is skipped. To serve a specific version, set `SOLARSENSE_RGB_CONDITION_VERSION` in `backend/.env` (see [backend/.env.example](backend/.env.example)).
 
 ### 5. Run the app
 
@@ -145,10 +148,21 @@ To point the frontend at another API address, copy `frontend/.env.example` to `f
 Every model reports three numbers, so duplicate leakage cannot inflate the result:
 
 - **Naive random split.** An 80/20 split with the duplicates left in. This score looks high but is inflated; it is reported only to show how big the leakage effect is.
-- **Group cross-validation.** 5 folds with look-alike photos kept together, reported as mean ± std. This is the development score. It is slightly optimistic (by roughly 0.02), because each fold keeps its best epoch as judged on that same fold.
-- **Gold test set.** Hand-checked, and never used for training or model choice. Reported as macro-F1 and accuracy with a bootstrap 95% confidence interval. This is the headline number.
+- **Group cross-validation.** 5 folds with look-alike photos kept together, reported as mean ± std. This is the development score and the model-selection metric. It is somewhat optimistic, because each fold keeps its best epoch as judged on that same fold.
+- **Gold test set.** Reviewed image by image (AI-assisted; 17 uncertain cases still await a manual check), and never used for training or model choice. Reported as macro-F1 and accuracy with a bootstrap 95% confidence interval. This is the headline number.
 
-A frozen DINOv2 + logistic regression baseline is scored on the same folds and gold set. Macro-F1 is the main metric because the classes are imbalanced. Physical damage has only 12 gold images, so its per-class score is uncertain.
+A frozen DINOv2 + logistic regression baseline is scored on the same folds and gold set. Macro-F1 is the main metric because the classes are imbalanced. Physical damage has only 13 gold images, so its per-class score is uncertain.
+
+## Model 1 results
+
+First run, 22 Dec 2026, on an RTX 3070. Details are in [docs/model1/results.md](docs/model1/results.md).
+
+| Macro-F1 | Naive split (leaky) | Group 5-fold CV | Gold test (n = 176, 95% CI) |
+|---|---|---|---|
+| EfficientNet-B0 (served now) | 0.831 | 0.679 ± 0.046 | 0.576 [0.499, 0.647] |
+| DINOv2 probe (baseline) | n/a | 0.867 ± 0.028 | 0.817 [0.744, 0.875] |
+
+The served EfficientNet is under-trained. Its epoch rule (the median of the folds' best epochs) gave only 3 epochs, because the validation scores are noisy. The DINOv2 probe is better on the selection metric (group CV) and in every class.
 
 ## API
 

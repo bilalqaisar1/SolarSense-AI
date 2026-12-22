@@ -57,3 +57,14 @@ def test_model_card_json_has_class_names_in_order(tmp_path):
 def test_make_version_format():
     v = make_version("efficientnet_b0")
     assert v.endswith("-efficientnet_b0") and len(v.split("-")[0]) == 8
+
+
+def test_load_rgb_applies_exif_orientation_like_the_api(tmp_path):
+    from PIL import Image
+
+    from solarsense_ml.data.dataset import load_rgb
+    exif = Image.Exif()
+    exif[0x0112] = 6  # phone camera: "rotate 90 degrees to display"
+    Image.new("RGB", (40, 20), "red").save(tmp_path / "rot.jpg", exif=exif)
+    img = load_rgb(tmp_path / "rot.jpg")
+    assert img.size == (20, 40) and img.mode == "RGB"

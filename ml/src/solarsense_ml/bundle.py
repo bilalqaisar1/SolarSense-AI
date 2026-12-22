@@ -1,4 +1,5 @@
-"""Pack code + prepared splits + images into one zip to upload to Google Drive and train on Colab."""
+"""Pack code + prepared splits + images into one zip: train on Colab, or on a local GPU via ml/gpu_kit/."""
+import hashlib
 import zipfile
 from pathlib import Path
 
@@ -24,6 +25,11 @@ def make_colab_bundle(repo_root: Path, task: str, data_root: Path, out_zip: Path
     entries += [(p, Path("solarsense/data/processed") / task / p.relative_to(processed)) for p in _files(processed)]
     entries += [(p, Path("solarsense/dataset") / p.relative_to(data_root))
                 for p in _files(data_root) if p.suffix.lower() in IMAGE_EXTS]
+    kit = repo_root / "ml" / "gpu_kit"  # Claude Code instructions for a local GPU; they sit at the bundle root
+    entries += [(p, Path("solarsense") / p.relative_to(kit)) for p in _files(kit)] if kit.is_dir() else []
+    # the training run records these so its results can be tied to the exact splits and gold labels
+    sums = "".join(f"{hashlib.sha256(src.read_bytes()).hexdigest()}  {arc.relative_to('solarsense').as_posix()}\n"
+                   for src, arc in entries if src.is_relative_to(processed))
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_zip, "w") as zf:
@@ -31,4 +37,5 @@ def make_colab_bundle(repo_root: Path, task: str, data_root: Path, out_zip: Path
             # images are already compressed; deflating them only costs time
             kind = zipfile.ZIP_STORED if src.suffix.lower() in IMAGE_EXTS else zipfile.ZIP_DEFLATED
             zf.write(src, arc.as_posix(), compress_type=kind)
+        zf.writestr("solarsense/SHA256SUMS_data.txt", sums)
     return out_zip

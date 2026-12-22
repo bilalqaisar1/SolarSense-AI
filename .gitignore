@@ -1,8 +1,8 @@
 # --- Data & generated outputs (never committed) ---
-Faulty_solar_panel/
-data/
-runs/
-reports/
+/Faulty_solar_panel/
+/data/
+/runs/
+/reports/
 models/*
 !models/.gitkeep
 *.zip

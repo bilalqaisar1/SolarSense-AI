@@ -12,6 +12,7 @@ from PIL import Image  # noqa: E402
 from sklearn.metrics import accuracy_score  # noqa: E402
 from torchvision import transforms as T  # noqa: E402
 
+from solarsense_ml.data.dataset import load_rgb  # noqa: E402
 from solarsense_ml.data.transforms import build_eval_transform  # noqa: E402
 from solarsense_ml.evaluation.gradcam import grad_cam  # noqa: E402
 from solarsense_ml.inference.artifact import load_artifact, write_card  # noqa: E402
@@ -46,8 +47,7 @@ def _plot_gradcam(model, card, records, labels, preds, probs, device: str, path:
     for ax in axes.flat:
         ax.axis("off")
     for ax, i in zip(axes.flat, picks):
-        with Image.open(records[i][0]) as im:
-            img = im.convert("RGB")
+        img = load_rgb(records[i][0])
         cam = grad_cam(model, to_input(img).unsqueeze(0).to(device), int(preds[i]))
         cam = np.asarray(Image.fromarray(np.uint8(cam * 255)).resize((card.img_size,) * 2, Image.BILINEAR)) / 255
         ax.imshow(show(img))
