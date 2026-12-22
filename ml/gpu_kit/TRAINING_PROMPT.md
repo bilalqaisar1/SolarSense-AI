@@ -4,7 +4,7 @@ You are Claude Code, working in this folder (the "kit root": the folder that con
 
 ## What this is
 
-SolarSense AI classifies RGB photos of solar panels into 6 conditions: `clean, dusty, bird_drop, snow_covered, electrical_damage, physical_damage`. Model 1 is a fine-tuned, ImageNet-pretrained **EfficientNet-B0** (timm). The code, the prepared splits and the images are all in this folder. The main laptop has no CUDA GPU (a CPU run takes over 2 hours), so the training runs here. The trained model is then deployed back on the main laptop, on CPU.
+SolarSense AI classifies RGB photos of solar panels into 6 conditions: `clean, dusty, bird_drop, snow_covered, electrical_damage, physical_damage`. This kit fine-tunes the Model 1 CNN candidate, an ImageNet-pretrained **EfficientNet-B0** (timm). It is experiment E1 in `docs/model1/`; since ADR-002 the served Model 1 is a frozen DINOv2 probe that trains on CPU, and this CNN is kept as the fallback. The code, the prepared splits and the images are all in this folder. The main laptop has no CUDA GPU (a CPU run takes over 2 hours), so the training runs here. The trained model is then deployed back on the main laptop, on CPU.
 
 ```
 kit root/

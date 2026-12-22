@@ -2,12 +2,12 @@
 
 A multi-modal solar panel fault and thermal inspector. Upload a picture of a solar panel and get its condition, the probability of every class, and a heatmap showing what the model based its answer on.
 
-**Status:** Model 1 (RGB condition classifier) is built end to end. That covers data preparation, honest evaluation, Colab or local-GPU training, a FastAPI service and a Next.js web app. The first trained model is installed and served; see [Model 1 results](#model-1-results). Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+**Status:** Model 1 (RGB condition classifier) is built, trained, evaluated and served. It covers data preparation, honest evaluation, training, a FastAPI service and a Next.js web app. The served model is a frozen **DINOv2 ViT-S/14 with a linear head**. It was chosen over a fine-tuned EfficientNet-B0 by group cross-validation, and the full experiment history is in [docs/model1/](docs/model1/). See [Model 1 results](#model-1-results). Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
 
 ## What works today
 
 - Upload an RGB photo of a panel and get one of 6 conditions: bird droppings, clean, dusty, visible electrical damage symptoms, physical damage or snow covered.
-- See the probabilities for all 6 classes, plus a Grad-CAM heatmap with an opacity slider.
+- See the probabilities for all 6 classes, plus a Grad-CAM heatmap with an opacity slider. It works for both the ViT (DINOv2) and CNN models.
 - The app shows whether a trained model is installed. If none is installed, it explains what to do instead of failing.
 
 ## Architecture
@@ -15,9 +15,10 @@ A multi-modal solar panel fault and thermal inspector. Upload a picture of a sol
 ```mermaid
 flowchart LR
     D["Faulty_solar_panel/ (raw images, read-only)"] --> P["solarsense-ml prepare-data<br/>de-duplicate, group, split, gold set"]
-    P --> Z["bundle.zip on Google Drive"]
-    Z --> C["Colab GPU<br/>solarsense-ml train"]
-    C --> A["models/rgb_condition/VERSION<br/>weights.pt + model_card.json"]
+    P --> T["solarsense-ml train-probe<br/>frozen DINOv2 + linear head, CPU"]
+    T --> A["models/rgb_condition/VERSION<br/>weights.pt + model_card.json"]
+    P -.-> C["Colab or local GPU<br/>solarsense-ml train (CNN fallback)"]
+    C -.-> A
     A --> B["FastAPI backend<br/>model registry + validation"]
     F["Next.js frontend"] -- "POST /api/v1/inspections/rgb-condition" --> B
 ```
@@ -36,10 +37,10 @@ The repo has three parts:
 │   │   ├── tasks/         one module per model: class map, display names, notes
 │   │   ├── data/          hashing, de-dup manifest, group splits, gold set, dataset, transforms
 │   │   ├── models/        timm backbone factory
-│   │   ├── training/      config, training loop, CV / naive / final runs, metrics
-│   │   ├── evaluation/    gold-test evaluation, Grad-CAM, DINOv2 baseline
+│   │   ├── training/      config, training loop, CV / naive / final runs, metrics, linear probe (Model 1)
+│   │   ├── evaluation/    gold-test evaluation, Grad-CAM (CNN and ViT), DINOv2 baseline
 │   │   ├── inference/     model artifact format, single-image predictor, heatmap PNG
-│   │   ├── pipeline.py    one-command experiment (train --mode all)
+│   │   ├── pipeline.py    one-command CNN experiment (train --mode all)
 │   │   ├── bundle.py      zip for Colab or a local GPU
 │   │   └── cli.py         the solarsense-ml command
 │   ├── configs/rgb_condition/        efficientnet_b0.yaml, convnext_tiny.yaml
@@ -56,7 +57,7 @@ The repo has three parts:
 │   └── tests/
 ├── frontend/              Next.js app: src/app (pages), src/components, src/lib/api.ts
 ├── scripts/audit_dataset.py   read-only dataset audit
-├── docs/                  project plan and implementation plans
+├── docs/                  project plan, implementation plans, Model 1 experiment history (docs/model1/)
 ├── models/                trained models go here (git-ignored)
 ├── data/processed/        generated manifests and gold set (git-ignored)
 └── Faulty_solar_panel/    raw dataset (git-ignored, never modified)
@@ -66,7 +67,7 @@ The repo has three parts:
 
 - [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
 - Node.js 20 or newer (tested with 24) and npm.
-- A Google account, for training on Colab. The free T4 GPU is enough; you don't need a local GPU.
+- No GPU is needed: Model 1 trains on a laptop CPU. A Google account (Colab) or an NVIDIA GPU is only needed to fine-tune the CNN fallback.
 - The dataset folder `Faulty_solar_panel/` at the repo root. It is not in git.
 
 ## Setup
@@ -104,7 +105,25 @@ The final score is reported on the gold set, so its labels must be right.
    - Leave correct rows empty. `notes` is free text.
 3. Save it as CSV. Re-running `prepare-data` with the same settings keeps your edits. With different settings, the gold set changes, and edits for images that leave it are dropped.
 
-### 3. Train on Google Colab
+### 3. Train Model 1 (DINOv2 linear probe, on CPU)
+
+```bash
+uv run solarsense-ml train-probe --manifest data/processed/rgb_condition/manifest.csv --gold data/processed/rgb_condition/gold_review.csv --data-root Faulty_solar_panel --out runs/rgb_condition/<stamp>-dinov2_probe --models-dir models
+```
+
+Model 1 is a frozen, self-supervised DINOv2 ViT-S/14 with a logistic-regression head. The command does five things:
+
+- Downloads the DINOv2 weights once (about 90 MB) and turns each image into a 384-number embedding. The backbone itself is never trained.
+- Scores the head with the same group 5-fold CV and naive split as every Model 1 candidate.
+- Fits the head on all 529 training images.
+- Folds the head exactly into the ViT's own linear layer, so the saved model is an ordinary `weights.pt` + `model_card.json`.
+- Evaluates that saved model once on the gold set. Metrics, the confusion matrix and heatmap examples go to `runs/.../gold_test/`.
+
+The model is written straight into `models/rgb_condition/<version>/`. Why this model was chosen over a fine-tuned CNN is explained in [docs/model1/decisions.md](docs/model1/decisions.md).
+
+### 4. Optional: fine-tune a CNN on a GPU (EfficientNet-B0, the fallback)
+
+This is how experiment [E1](docs/model1/experiments/E1-efficientnet-b0-finetune.md) was trained. Fine-tuning needs a GPU: use Google Colab or a local NVIDIA GPU.
 
 1. Build the upload bundle. Do this *after* the gold review, because the bundle includes `gold_review.csv`:
    ```bash
@@ -119,15 +138,15 @@ The final score is reported on the gold set, so its labels must be right.
 
    The notebook also runs the DINOv2 baseline. To compare ConvNeXt-Tiny as well, set `RUN_CONVNEXT = True` in its cell.
 
-**Or train on a local NVIDIA GPU with Claude Code.** The same bundle has `TRAINING_PROMPT.md`, `CLAUDE.md` and `START_HERE.md` at its root (from [ml/gpu_kit/](ml/gpu_kit/)), plus `SHA256SUMS_data.txt`. Copy the zip to the GPU machine and follow `START_HERE.md`. Claude Code sets up CUDA PyTorch, runs a smoke test, then runs the same `train --mode all` pipeline and the DINOv2 baseline. It writes `TRAINING_REPORT.md` and packs `solarsense_model1_results_<stamp>.zip`. That zip mirrors this repo's `models/` and `runs/` folders, so it extracts straight into the repo root. On an RTX 3070 laptop the first run took about 2 hours. Loading images, not the GPU, was the bottleneck; see [docs/model1/results.md](docs/model1/results.md).
+**Or train on a local NVIDIA GPU with Claude Code.** The same bundle has `TRAINING_PROMPT.md`, `CLAUDE.md` and `START_HERE.md` at its root (from [ml/gpu_kit/](ml/gpu_kit/)), plus `SHA256SUMS_data.txt`. Copy the zip to the GPU machine and follow `START_HERE.md`. Claude Code sets up CUDA PyTorch, runs a smoke test, then runs the same `train --mode all` pipeline and the DINOv2 baseline. It writes `TRAINING_REPORT.md` and packs `solarsense_model1_results_<stamp>.zip`. That zip mirrors this repo's `models/` and `runs/` folders, so it extracts straight into the repo root. On an RTX 3070 laptop the first run took about 2 hours. Loading images, not the GPU, was the bottleneck; see [E1](docs/model1/experiments/E1-efficientnet-b0-finetune.md).
 
-### 4. Install the model
+### 5. Install the model
 
-From Drive, download the `<version>` folder into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
+`train-probe` already writes into `models/rgb_condition/`. For a Colab run, download the `<version>` folder from Drive into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
 
 If there are several versions, the API serves the one with the best **group cross-validation** macro-F1 recorded in its `model_card.json`. It never ranks by the gold test score, because that would be model selection on the test set. Versions without scores, such as smoke runs, rank last, and ties go to the newest. A folder missing `weights.pt` (for example a half-finished download) is skipped. To serve a specific version, set `SOLARSENSE_RGB_CONDITION_VERSION` in `backend/.env` (see [backend/.env.example](backend/.env.example)).
 
-### 5. Run the app
+### 6. Run the app
 
 Use two terminals:
 
@@ -148,21 +167,32 @@ To point the frontend at another API address, copy `frontend/.env.example` to `f
 Every model reports three numbers, so duplicate leakage cannot inflate the result:
 
 - **Naive random split.** An 80/20 split with the duplicates left in. This score looks high but is inflated; it is reported only to show how big the leakage effect is.
-- **Group cross-validation.** 5 folds with look-alike photos kept together, reported as mean ± std. This is the development score and the model-selection metric. It is somewhat optimistic, because each fold keeps its best epoch as judged on that same fold.
+- **Group cross-validation.** 5 folds with look-alike photos kept together, reported as mean ± std. This is the development score and the model-selection metric. For fine-tuned CNNs it is somewhat optimistic, because each fold keeps its best epoch as judged on that same fold. The DINOv2 probe has no epochs, so this bias doesn't apply to it.
 - **Gold test set.** Reviewed image by image (AI-assisted; 17 uncertain cases still await a manual check), and never used for training or model choice. Reported as macro-F1 and accuracy with a bootstrap 95% confidence interval. This is the headline number.
 
-A frozen DINOv2 + logistic regression baseline is scored on the same folds and gold set. Macro-F1 is the main metric because the classes are imbalanced. Physical damage has only 13 gold images, so its per-class score is uncertain.
+Every Model 1 candidate is scored on the same folds and the same gold set. Macro-F1 is the main metric because the classes are imbalanced. Physical damage has only 13 gold images, so its per-class score is uncertain.
 
 ## Model 1 results
 
-First run, 22 Dec 2026, on an RTX 3070. Details are in [docs/model1/results.md](docs/model1/results.md).
+All runs were on 22 Dec 2026, with the same dataset version, folds and gold set. Full records are in [docs/model1/](docs/model1/).
 
-| Macro-F1 | Naive split (leaky) | Group 5-fold CV | Gold test (n = 176, 95% CI) |
+| Macro-F1 | Naive split (leaky) | Group 5-fold CV (selection) | Gold test (n = 176, 95% CI) |
 |---|---|---|---|
-| EfficientNet-B0 (served now) | 0.831 | 0.679 ± 0.046 | 0.576 [0.499, 0.647] |
-| DINOv2 probe (baseline) | n/a | 0.867 ± 0.028 | 0.817 [0.744, 0.875] |
+| **E3: DINOv2 ViT-S/14 probe (served)** | 0.903 | **0.867 ± 0.028** | **0.817 [0.744, 0.875]** |
+| E1: EfficientNet-B0 fine-tune (fallback) | 0.831 | 0.679 ± 0.046 | 0.576 [0.499, 0.647] |
+| E2: DINOv2 baseline (metrics only) | n/a | 0.867 ± 0.028 | 0.817 [0.744, 0.875] |
 
-The served EfficientNet is under-trained. Its epoch rule (the median of the folds' best epochs) gave only 3 epochs, because the validation scores are noisy. The DINOv2 probe is better on the selection metric (group CV) and in every class.
+Gold-test F1 per class for the served model:
+
+| Class | Bird droppings | Clean | Dusty | Electrical damage | Physical damage | Snow covered |
+|---|---|---|---|---|---|---|
+| F1 | 0.754 | 0.875 | 0.843 | 0.732 | 0.696 | 1.000 |
+
+**Why DINOv2, not EfficientNet-B0.** EfficientNet-B0 was the planned model, and DINOv2 the planned baseline.
+- **E1 under-trained the CNN.** The rule for choosing its epoch count (the median of the folds' best epochs) picked only 3 epochs, because the validation scores were noisy. Its heatmaps often landed on grass, roof tiles or frames.
+- **DINOv2 wins on the selection metric.** The frozen DINOv2 probe scores higher on group CV in all five folds, and higher on gold in every class. It also trains in about 2 minutes on a laptop CPU.
+- **Gold played no part in the choice.** See [ADR-002](docs/model1/decisions.md#adr-002-serve-a-frozen-dinov2-vit-s14--linear-probe-as-model-1).
+- **E3 reproduces E2 exactly** after exporting the probe into a servable model. Because the gold numbers were already known from E2, they are a re-check of the same model, not a fresh test.
 
 ## API
 
@@ -174,12 +204,12 @@ The base URL is `http://localhost:8000`, with interactive docs at `/docs`.
 
 ```json
 {
-  "model": {"task": "rgb_condition", "version": "20261210-1400-efficientnet_b0", "backbone": "efficientnet_b0"},
+  "model": {"task": "rgb_condition", "version": "20261222-2214-dinov2_probe", "backbone": "vit_small_patch14_dinov2.lvd142m"},
   "prediction": {"label": "dusty", "display_name": "Dusty", "confidence": 0.91},
   "probabilities": [{"label": "dusty", "display_name": "Dusty", "probability": 0.91}, "... 6 entries, most likely first"],
   "heatmap_png": "data:image/png;base64,... (only with explain=true; same aspect ratio as the upload, edges the model did not see are dimmed)",
   "notes": ["RGB photos only show visible symptoms. ..."],
-  "inference_ms": 140
+  "inference_ms": 350
 }
 ```
 
@@ -200,9 +230,10 @@ curl -F "file=@Faulty_solar_panel/Dusty/Dust (1).jpg" "http://localhost:8000/api
 
 Every command accepts `--help`.
 
-- `uv run solarsense-ml train --mode all|cv|naive|final ...` trains locally. It works on CPU but is slow; use Colab for real runs.
+- `uv run solarsense-ml train-probe ...` trains Model 1 (see step 3). `--backbone` takes another timm ViT name.
+- `uv run solarsense-ml train --mode all|cv|naive|final ...` fine-tunes a CNN (the fallback). It works on CPU but is slow; use a GPU for real runs.
 - `uv run solarsense-ml evaluate --artifact models/rgb_condition/<version> --gold data/processed/rgb_condition/gold_review.csv --data-root Faulty_solar_panel --out reports/eval` re-scores a model on the gold set.
-- `uv run solarsense-ml baseline-dinov2 --manifest ... --gold ... --data-root Faulty_solar_panel --out reports/dinov2` runs the DINOv2 baseline.
+- `uv run solarsense-ml baseline-dinov2 --manifest ... --gold ... --data-root Faulty_solar_panel --out reports/dinov2` reproduces the metrics-only DINOv2 baseline (experiment E2).
 - `uv run python scripts/audit_dataset.py` runs the read-only dataset audit and writes `reports/dataset_audit/audit_report.csv`.
 
 ## Tests
@@ -217,7 +248,7 @@ cd frontend && npm run lint && npm run build
 - **Another image classifier** (for example Model 5, thermal faults, or Model 6, EL defects):
   - Add `ml/src/solarsense_ml/tasks/<task>.py` (class map, display names, notes) and register it in `tasks/__init__.py`.
   - Add `ml/configs/<task>/<backbone>.yaml`.
-  - `prepare-data`, `train`, `evaluate` and `bundle` then work unchanged. Copy the Colab notebook and change the task name.
+  - `prepare-data`, `train`, `train-probe`, `evaluate` and `bundle` then work unchanged. Copy the Colab notebook and change the task name.
   - The API's model registry loads `models/<task>/<version>/` automatically.
   - Add a route in `backend/app/api/v1/routes/inspections.py` and a page under `frontend/src/app/inspect/`.
 - **Detectors and segmenters** (Models 2, 3, 4 and 7, planned with Ultralytics YOLO11) need their own trainer and predictor. They plug into the same model-folder layout, registry, API and frontend structure.
@@ -236,5 +267,7 @@ Datasets, timeline and evaluation plans for each are in [docs/RESEARCH_REPORT.md
 ## Limits of Model 1
 
 - An RGB photo shows only visible symptoms. "Visible electrical damage symptoms" means burn marks or discolouration you can see. Hidden electrical faults need thermal or EL imaging (Models 4–6).
-- It was trained on about 700 unique photos collected from the web. Expect lower accuracy on very different cameras, angles or lighting.
+- It was trained on about 700 unique photos collected from the web. Expect lower accuracy on very different cameras, angles or lighting. Watermarks and other artefacts of web photos may act as shortcuts.
+- The gold set's labels were reviewed with AI assistance; 17 uncertain labels still need a manual check ([docs/model1/gold_review.md](docs/model1/gold_review.md)). Physical damage has only 13 gold images.
+- The DINOv2 heatmaps sit on a 16 × 16 patch grid, so they are patchy. On snow photos they also respond to snow on the ground. Grad-CAM shows where the model looked, not proof of correct reasoning.
 - Predictions support an inspection; they do not replace a certified one.

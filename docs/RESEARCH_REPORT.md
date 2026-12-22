@@ -82,6 +82,7 @@ Seven models, each with one clear job. All of them fit on a free Colab or Kaggle
 - **Data:** our 885 photos after removing duplicates (about 700 unique images).
 - **Output:** probabilities for the 6 classes.
 - **How it's tested:** group-aware cross-validation, plus our hand-checked gold test set.
+- **Update (22 Dec 2026):** the experiments reversed this plan. The frozen DINOv2 + linear classifier beat the fine-tuned EfficientNet-B0 on group cross-validation, so DINOv2 is now the served Model 1 and EfficientNet-B0 is kept as a fallback. See [model1/decisions.md](model1/decisions.md) and the experiment records in [model1/experiments/](model1/experiments/).
 
 ### Model 2 — RGB defect detector
 
