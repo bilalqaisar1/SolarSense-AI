@@ -26,6 +26,7 @@ class ModelCard:
     created_at: str = ""
     training: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    model_kwargs: dict = field(default_factory=dict)  # extra timm arguments to rebuild the model; absent in older cards
 
 
 def make_version(backbone: str) -> str:
@@ -50,7 +51,7 @@ def read_card(artifact_dir: Path) -> ModelCard:
 
 def load_artifact(artifact_dir: Path, device: str = "cpu") -> tuple[nn.Module, ModelCard]:
     card = read_card(artifact_dir)
-    model = create_classifier(card.backbone, len(card.class_names), pretrained=False)
+    model = create_classifier(card.backbone, len(card.class_names), pretrained=False, **card.model_kwargs)
     state = torch.load(Path(artifact_dir) / WEIGHTS, map_location=device, weights_only=True)
     model.load_state_dict(state)
     return model.to(device).eval(), card

@@ -68,3 +68,11 @@ def test_load_rgb_applies_exif_orientation_like_the_api(tmp_path):
     Image.new("RGB", (40, 20), "red").save(tmp_path / "rot.jpg", exif=exif)
     img = load_rgb(tmp_path / "rot.jpg")
     assert img.size == (20, 40) and img.mode == "RGB"
+
+
+def test_cards_written_before_model_kwargs_existed_still_load(tmp_path):
+    from solarsense_ml.inference.artifact import CARD, read_card
+    old = {"task": "rgb_condition", "version": "v1", "backbone": "efficientnet_b0", "class_names": ["a", "b"],
+           "display_names": {}, "img_size": 224, "mean": [0.5] * 3, "std": [0.2] * 3}
+    (tmp_path / CARD).write_text(json.dumps(old), encoding="utf-8")
+    assert read_card(tmp_path).model_kwargs == {}

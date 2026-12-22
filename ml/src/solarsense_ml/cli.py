@@ -79,6 +79,16 @@ def _baseline_dinov2(args: argparse.Namespace) -> None:
           f"gold test macro-F1 {r['gold_test']['macro_f1']:.3f}")
 
 
+def _train_probe(args: argparse.Namespace) -> None:
+    from solarsense_ml.data.manifest import read_manifest
+    from solarsense_ml.training import linear_probe
+    from solarsense_ml.training.engine import resolve_device
+
+    linear_probe.run_probe_all(read_manifest(args.manifest), args.data_root, args.gold, args.out, args.models_dir,
+                               resolve_device(args.device), backbone=args.backbone or linear_probe.DINOV2,
+                               img_size=args.img_size)
+
+
 def _bundle(args: argparse.Namespace) -> None:
     from solarsense_ml.bundle import make_colab_bundle
 
@@ -131,6 +141,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--device", default="auto")
     p.set_defaults(func=_baseline_dinov2)
+
+    p = sub.add_parser("train-probe", help="Model 1: frozen DINOv2 + linear head; group CV, final fit, gold evaluation")
+    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--gold", type=Path, required=True)
+    p.add_argument("--data-root", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True, help="run directory for metrics and plots")
+    p.add_argument("--models-dir", type=Path, default=Path("models"))
+    p.add_argument("--backbone", help="timm ViT name (default: DINOv2 ViT-S/14)")
+    p.add_argument("--img-size", type=int, default=224)
+    p.add_argument("--device", default="auto", help="auto | cpu | cuda")
+    p.set_defaults(func=_train_probe)
 
     p = sub.add_parser("bundle", help="zip code + prepared data + images for Colab training")
     p.add_argument("--task", choices=sorted(TASKS), required=True)

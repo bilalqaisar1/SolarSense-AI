@@ -1,4 +1,4 @@
-from api_helpers import make_client, save_tiny_artifact
+from api_helpers import image_bytes, make_client, save_tiny_artifact
 
 
 def served_version(models_dir, **settings) -> str | None:
@@ -33,3 +33,17 @@ def test_folder_missing_weights_is_skipped_not_a_crash(tmp_path):
     broken = save_tiny_artifact(tmp_path, "20260201-0000-b", cv_macro_f1=0.9)
     (broken / "weights.pt").unlink()  # half-copied from Drive
     assert served_version(tmp_path) == "20260101-0000-a"
+
+
+def test_dinov2_style_vit_wins_on_cv_over_the_cnn_and_serves_heatmaps(tmp_path):
+    """The real setup: the E1 CNN stays installed as a fallback; the ViT probe has the better group-CV score."""
+    save_tiny_artifact(tmp_path, "20261222-2104-efficientnet_b0", cv_macro_f1=0.679)
+    save_tiny_artifact(tmp_path, "20261222-2212-dinov2_probe", cv_macro_f1=0.867, backbone="vit_tiny_patch16_224")
+    with make_client(tmp_path) as c:
+        r = c.post("/api/v1/inspections/rgb-condition?explain=true", files={"file": ("p.jpg", image_bytes(), "image/jpeg")})
+    body = r.json()
+    assert r.status_code == 200, body
+    assert body["model"] == {"task": "rgb_condition", "version": "20261222-2212-dinov2_probe",
+                             "backbone": "vit_tiny_patch16_224"}
+    assert body["heatmap_png"].startswith("data:image/png;base64,")
+    assert abs(sum(p["probability"] for p in body["probabilities"]) - 1) < 1e-4
