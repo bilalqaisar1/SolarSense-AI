@@ -2,15 +2,25 @@
 
 import { useId, useState } from "react";
 
-export function HeatmapOverlay({ imageUrl, heatmapUrl }: { imageUrl: string; heatmapUrl: string }) {
+const CROP_NOTE =
+  "Red areas influenced the prediction most (Grad-CAM). Darkened edges were cropped off and not seen by the " +
+  "model. Use it to check the model looked at the panel, not the background.";
+
+type Props = { imageUrl: string; heatmapUrl: string; imageAlt?: string; note?: string; compact?: boolean };
+
+export function HeatmapOverlay({ imageUrl, heatmapUrl, imageAlt = "Uploaded panel photo", note = CROP_NOTE, compact }: Props) {
   const [opacity, setOpacity] = useState(80);
   const sliderId = useId();
 
   return (
     <div>
-      <div className="relative overflow-hidden rounded-lg border border-slate-200">
+      <div className={`relative overflow-hidden rounded-lg border border-slate-200 ${compact ? "mx-auto w-fit" : ""}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- blob:/data: URLs, nothing to optimise */}
-        <img src={imageUrl} alt="Uploaded panel photo" className="block w-full" />
+        <img
+          src={imageUrl}
+          alt={imageAlt}
+          className={compact ? "block h-80 w-auto max-w-full [image-rendering:pixelated]" : "block w-full"}
+        />
         {/* eslint-disable-next-line @next/next/no-img-element -- same size as the upload, stacked on top */}
         <img
           src={heatmapUrl}
@@ -32,10 +42,7 @@ export function HeatmapOverlay({ imageUrl, heatmapUrl }: { imageUrl: string; hea
         />
         <span className="w-10 text-right tabular-nums">{opacity}%</span>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Red areas influenced the prediction most (Grad-CAM). Darkened edges were cropped off and not seen by the
-        model. Use it to check the model looked at the panel, not the background.
-      </p>
+      <p className="mt-2 text-xs text-slate-500">{note}</p>
     </div>
   );
 }

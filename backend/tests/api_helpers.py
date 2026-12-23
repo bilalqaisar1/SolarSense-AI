@@ -10,7 +10,7 @@ from app.core.config import Settings
 from app.main import create_app
 from solarsense_ml.inference.artifact import ModelCard, save_artifact
 from solarsense_ml.models.factory import create_classifier
-from solarsense_ml.tasks import rgb_condition
+from solarsense_ml.tasks import rgb_condition, thermal_fault
 
 VERSION = "20260101-0000-resnet18"
 
@@ -39,3 +39,19 @@ def save_tiny_artifact(models_dir, version: str = VERSION, cv_macro_f1: float | 
                      model_kwargs=kwargs)
     return save_artifact(create_classifier(backbone, len(names), pretrained=False, **kwargs), card,
                          models_dir / "rgb_condition" / version)
+
+
+THERMAL_VERSION = "20260101-0000-dinov2_thermal_probe"
+
+
+def save_tiny_thermal_artifact(models_dir, version: str = THERMAL_VERSION):
+    """A random 10-class thermal artifact: tiny ViT, letterboxed grayscale input like the real Model 5."""
+    torch.manual_seed(0)
+    names = thermal_fault.CLASS_NAMES
+    card = ModelCard(task=thermal_fault.TASK, version=version, backbone="vit_tiny_patch16_224", class_names=names,
+                     display_names=thermal_fault.DISPLAY_NAMES, img_size=64, mean=[0.485, 0.456, 0.406],
+                     std=[0.229, 0.224, 0.225], metrics={"group_cv": {"mean": {"macro_f1": 0.5}}},
+                     training={"method": "test"}, notes=thermal_fault.NOTES, model_kwargs={"img_size": 64},
+                     preprocessing="thermal_gray_letterbox")
+    model = create_classifier("vit_tiny_patch16_224", len(names), pretrained=False, img_size=64)
+    return save_artifact(model, card, models_dir / "thermal_fault" / version)

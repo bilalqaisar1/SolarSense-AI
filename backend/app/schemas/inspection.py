@@ -29,6 +29,15 @@ class RGBConditionResponse(BaseModel):
     inference_ms: int
 
 
+class ThermalPrediction(Prediction):
+    description: str  # what the predicted pattern typically looks like; general guidance, not a diagnosis
+
+
+class ThermalFaultResponse(RGBConditionResponse):
+    prediction: ThermalPrediction
+    input_png: str  # data:image/png;base64,... the grayscale crop the model saw, at upload size (max side 1024)
+
+
 class ModelStatus(BaseModel):
     available: bool
     version: str | None

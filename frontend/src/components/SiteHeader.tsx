@@ -19,6 +19,9 @@ export function SiteHeader() {
           <Link href="/inspect/rgb" className="hover:text-slate-900">
             Inspect photo
           </Link>
+          <Link href="/inspect/thermal" className="hover:text-slate-900">
+            Inspect thermal
+          </Link>
           <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer" className="hover:text-slate-900">
             API docs
           </a>

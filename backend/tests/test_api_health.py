@@ -4,7 +4,8 @@ from api_helpers import VERSION
 def test_health_reports_model_available(client):
     r = client.get("/api/v1/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "models": {"rgb_condition": {"available": True, "version": VERSION}}}
+    assert r.json() == {"status": "ok", "models": {"rgb_condition": {"available": True, "version": VERSION},
+                                                   "thermal_fault": {"available": False, "version": None}}}
 
 
 def test_health_reports_model_unavailable(client_no_model):

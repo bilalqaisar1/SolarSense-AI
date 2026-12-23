@@ -16,6 +16,11 @@ export type RGBConditionResponse = {
   inference_ms: number;
 };
 
+export type ThermalFaultResponse = RGBConditionResponse & {
+  prediction: RGBConditionResponse["prediction"] & { description: string }; // typical look of the pattern
+  input_png: string; // data URL of the grayscale crop the model saw (browsers cannot show TIFF uploads)
+};
+
 export class ApiError extends Error {
   status: number; // 0 = backend unreachable
   detail: string;
@@ -51,6 +56,15 @@ export function inspectRgbCondition(file: File, explain: boolean): Promise<RGBCo
   const form = new FormData();
   form.append("file", file);
   return request<RGBConditionResponse>(`/api/v1/inspections/rgb-condition?explain=${explain}`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function inspectThermalFault(file: File, explain: boolean): Promise<ThermalFaultResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  return request<ThermalFaultResponse>(`/api/v1/inspections/thermal-fault?explain=${explain}`, {
     method: "POST",
     body: form,
   });

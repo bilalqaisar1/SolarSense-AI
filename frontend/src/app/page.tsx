@@ -15,7 +15,13 @@ const MODELS: ModelCard[] = [
   { n: 2, title: "Visible defect detector", input: "RGB photo", text: "Boxes around droppings, cracks, broken glass and burn marks." },
   { n: 3, title: "Panel outline and coverage", input: "RGB photo", text: "Outlines each panel and measures how much of it is covered by snow, dust or droppings." },
   { n: 4, title: "Thermal panel finder", input: "Drone thermal image", text: "Finds every module in a thermal image of a solar farm." },
-  { n: 5, title: "Thermal fault classifier", input: "Thermal module crop", text: "Names hotspots, diode and string faults, and flags whether they can be repaired." },
+  {
+    n: 5,
+    title: "Thermal fault classifier",
+    input: "Thermal module crop",
+    text: "Names 10 thermal patterns, from hot cells and substring faults to dirt and shadows, with a heatmap of where the model looked.",
+    href: "/inspect/thermal",
+  },
   { n: 6, title: "EL crack detector", input: "Electroluminescence image", text: "Finds cell cracks and inactive areas that neither RGB nor thermal can see." },
   { n: 7, title: "RGB + thermal fusion", input: "Paired RGB + thermal", text: "Combines both views of the same scene for more reliable defect boxes." },
 ];
