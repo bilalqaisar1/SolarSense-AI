@@ -37,8 +37,8 @@ def dinov2_features(device: str, img_size: int = 224) -> Callable[[Records], np.
     return extract
 
 
-def _probe() -> object:
-    return make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced"))
+def _probe(C: float = 1.0) -> object:
+    return make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=2000, class_weight="balanced"))
 
 
 def run_dinov2_probe(manifest: pd.DataFrame, gold: pd.DataFrame, data_root: Path, class_names: list[str],

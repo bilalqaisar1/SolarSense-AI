@@ -103,6 +103,21 @@ def _train_probe(args: argparse.Namespace) -> None:
                                img_size=args.img_size)
 
 
+def _train_thermal(args: argparse.Namespace) -> None:
+    import hashlib
+
+    from solarsense_ml.data.manifest import read_manifest
+    from solarsense_ml.training.engine import resolve_device
+    from solarsense_ml.training.thermal_probe import PREREGISTERED_SHA256, run_thermal_probe
+
+    sha = {name: hashlib.sha256((args.manifests_dir / name).read_bytes()).hexdigest() for name in PREREGISTERED_SHA256}
+    if sha != PREREGISTERED_SHA256:
+        raise SystemExit(f"manifests differ from the pre-registered ones (docs/model5/decisions.md): {sha}")
+    run_thermal_probe(read_manifest(args.manifests_dir / "pvf10_manifest.csv"),
+                      read_manifest(args.manifests_dir / "suas_ir_manifest.csv"), args.pvf10_root, args.suas_ir_root,
+                      args.out, args.models_dir, resolve_device(args.device), manifest_sha256=sha)
+
+
 def _bundle(args: argparse.Namespace) -> None:
     from solarsense_ml.bundle import make_colab_bundle
 
@@ -176,6 +191,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--img-size", type=int, default=224)
     p.add_argument("--device", default="auto", help="auto | cpu | cuda")
     p.set_defaults(func=_train_probe)
+
+    p = sub.add_parser("train-thermal", help="Model 5: DINOv2 thermal probe; CV selection, PVF-10 test, sUAS-IR test")
+    p.add_argument("--manifests-dir", type=Path, default=Path("data/processed/thermal_fault"))
+    p.add_argument("--pvf10-root", type=Path, required=True, help="the PVF_10_Ori folder")
+    p.add_argument("--suas-ir-root", type=Path, required=True, help="the PV_Fault_Classification_Dataset folder")
+    p.add_argument("--out", type=Path, required=True, help="run directory for metrics, plots and the feature cache")
+    p.add_argument("--models-dir", type=Path, default=Path("models"))
+    p.add_argument("--device", default="auto", help="auto | cpu | cuda")
+    p.set_defaults(func=_train_thermal)
 
     p = sub.add_parser("bundle", help="zip code + prepared data + images for Colab training")
     p.add_argument("--task", choices=sorted(TASKS), required=True)

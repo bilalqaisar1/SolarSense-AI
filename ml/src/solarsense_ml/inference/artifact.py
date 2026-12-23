@@ -7,6 +7,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
+from solarsense_ml.data.transforms import RGB_PREPROCESSING
 from solarsense_ml.models.factory import create_classifier
 
 WEIGHTS, CARD = "weights.pt", "model_card.json"
@@ -27,6 +28,7 @@ class ModelCard:
     training: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     model_kwargs: dict = field(default_factory=dict)  # extra timm arguments to rebuild the model; absent in older cards
+    preprocessing: str = RGB_PREPROCESSING  # input pipeline (data/transforms.py); absent in older cards
 
 
 def make_version(backbone: str) -> str:

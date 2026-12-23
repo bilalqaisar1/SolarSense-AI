@@ -11,14 +11,20 @@ def load_rgb(path: Path) -> Image.Image:
         return ImageOps.exif_transpose(im).convert("RGB")  # convert handles RGBA, palette, grayscale
 
 
+def load_thermal(path: Path) -> Image.Image:
+    """Open a thermal crop upright in its own mode: ThermalGray needs 16-bit radiometric data unconverted."""
+    with Image.open(path) as im:
+        im.load()
+        return ImageOps.exif_transpose(im)
+
+
 class ImageClassificationDataset(Dataset):
-    def __init__(self, records: list[tuple[Path, int]], transform):
-        self.records = records
-        self.transform = transform
+    def __init__(self, records: list[tuple[Path, int]], transform, loader=load_rgb):
+        self.records, self.transform, self.loader = records, transform, loader
 
     def __len__(self) -> int:
         return len(self.records)
 
     def __getitem__(self, i: int):
         path, label = self.records[i]
-        return self.transform(load_rgb(path)), label
+        return self.transform(self.loader(path)), label

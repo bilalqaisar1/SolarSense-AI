@@ -22,12 +22,13 @@ from solarsense_ml.training.metrics import bootstrap_ci, classification_metrics,
 from solarsense_ml.training.runner import records_for  # noqa: E402
 
 
-def _plot_confusion(cm: list[list[int]], names: list[str], path: Path) -> None:
-    cm = np.array(cm)
-    fig, ax = plt.subplots(figsize=(7, 6))
+def _plot_confusion(cm: list[list[int]], names: list[str], path: Path, rows: list[str] | None = None) -> None:
+    """`rows`: true-class names when they differ from the predicted ones (default: the same `names`)."""
+    cm, rows = np.array(cm), rows or names
+    fig, ax = plt.subplots(figsize=(7, 6 if len(rows) > 4 else 4.5))
     ax.imshow(cm, cmap="Blues")
     ax.set_xticks(range(len(names)), names, rotation=45, ha="right")
-    ax.set_yticks(range(len(names)), names)
+    ax.set_yticks(range(len(rows)), rows)
     ax.set_xlabel("predicted")
     ax.set_ylabel("true")
     for i, j in np.ndindex(cm.shape):

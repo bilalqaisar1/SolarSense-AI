@@ -8,6 +8,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from PIL import Image
 
@@ -137,6 +138,29 @@ def build_suas_ir_manifest(root: Path) -> pd.DataFrame:
     df = resolve_duplicates(df, label_col="source_class")  # Cell vs Multi-Cell copies conflict despite one label
     df["split"] = df["exclude_reason"].map(lambda r: "external_test" if r == "" else "excluded")
     return df[SUAS_IR_COLUMNS]
+
+
+PALETTE_SPREAD_LIMIT = 15.0  # ADR-M5-001: mean RGB distance of a brightness bin's colours to their mean
+
+
+def luminance_palette_check(pixels, bins: int = 32, min_pixels: int = 20) -> dict:
+    """Is brightness a one-to-one function of the palette colour, so grayscale keeps the colour order?
+
+    Pixels (N x 3 RGB) are binned by the luminance ThermalGray uses. In a one-to-one palette each bin holds one
+    colour, so its colours barely spread; two different colours with one brightness give a large spread.
+    """
+    px = np.asarray(pixels, dtype=np.float64).reshape(-1, 3)
+    idx = np.minimum((px @ np.array([0.299, 0.587, 0.114]) * bins / 256).astype(int), bins - 1)
+    rows = []
+    for b in np.unique(idx):
+        p = px[idx == b]
+        if len(p) >= min_pixels:
+            rows.append({"bin": int(b), "pixels": int(len(p)), "mean_rgb": [round(float(v), 1) for v in p.mean(0)],
+                         "spread": round(float(np.linalg.norm(p - p.mean(0), axis=1).mean()), 2)})
+    weighted = sum(r["pixels"] * r["spread"] for r in rows) / sum(r["pixels"] for r in rows)
+    worst = max(rows, key=lambda r: r["spread"])
+    return {"weighted_spread": round(weighted, 2), "worst_bin": worst, "limit": PALETTE_SPREAD_LIMIT,
+            "ok": weighted <= PALETTE_SPREAD_LIMIT, "bins": rows}
 
 
 def check_pvf10_split(df: pd.DataFrame) -> list[str]:
