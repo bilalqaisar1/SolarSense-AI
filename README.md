@@ -2,12 +2,13 @@
 
 A multi-modal solar panel fault and thermal inspector. Upload a picture of a solar panel and get its condition, the probability of every class, and a heatmap showing what the model based its answer on.
 
-**Status:** Model 1 (RGB condition classifier) is built, trained, evaluated and served. It covers data preparation, honest evaluation, training, a FastAPI service and a Next.js web app. The served model is a frozen **DINOv2 ViT-S/14 with a linear head**. It was chosen over a fine-tuned EfficientNet-B0 by group cross-validation, and the full experiment history is in [docs/model1/](docs/model1/). See [Model 1 results](#model-1-results). Model 5 (thermal fault classifier) is in progress: its datasets are prepared and split, and no model is trained yet ([docs/model5/](docs/model5/)). Models 2–4, 6 and 7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+**Status:** Model 1 (RGB condition classifier) is built, trained, evaluated and served. It covers data preparation, honest evaluation, training, a FastAPI service and a Next.js web app. The served model is a frozen **DINOv2 ViT-S/14 with a linear head**. It was chosen over a fine-tuned EfficientNet-B0 by group cross-validation, and the full experiment history is in [docs/model1/](docs/model1/). See [Model 1 results](#model-1-results). **Model 5 (thermal fault classifier) is built, trained, evaluated and served** too: a frozen DINOv2 probe on thermal module crops, selected by cross-validation on PVF-10 and tested on PVF-10's held-out flights and on an independent dataset, sUAS-IR ([docs/model5/](docs/model5/)). Trained weights for both models are published as a GitHub release; see [Get the trained models](#get-the-trained-models). Models 2–4, 6 and 7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
 
 ## What works today
 
 - Upload an RGB photo of a panel and get one of 6 conditions: bird droppings, clean, dusty, visible electrical damage symptoms, physical damage or snow covered.
 - See the probabilities for all 6 classes, plus a Grad-CAM heatmap with an opacity slider. It works for both the ViT (DINOv2) and CNN models.
+- Upload a thermal (IR) crop of one module, including 8 or 16-bit TIFF, and get one of 10 thermal patterns (Model 5), with a description of the pattern, all probabilities, a Grad-CAM heatmap and the grayscale image the model saw.
 - The app shows whether a trained model is installed. If none is installed, it explains what to do instead of failing.
 
 ## Architecture
@@ -20,7 +21,13 @@ flowchart LR
     P -.-> C["Colab or local GPU<br/>solarsense-ml train (CNN fallback)"]
     C -.-> A
     A --> B["FastAPI backend<br/>model registry + validation"]
-    F["Next.js frontend"] -- "POST /api/v1/inspections/rgb-condition" --> B
+    TD["data/external/thermal/<br/>PVF-10 + sUAS-IR (read-only)"] --> TP["solarsense-ml prepare-thermal<br/>flight-segment split, CV folds"]
+    TP --> TT["solarsense-ml train-thermal<br/>pre-registered CV, internal + external test"]
+    TT --> A5["models/thermal_fault/VERSION"]
+    A5 --> B
+    R["GitHub release models-v1"] -. "scripts/download_models.py" .-> A
+    R -.-> A5
+    F["Next.js frontend"] -- "POST /api/v1/inspections/rgb-condition<br/>POST /api/v1/inspections/thermal-fault" --> B
 ```
 
 The repo has three parts:
@@ -37,7 +44,7 @@ The repo has three parts:
 │   │   ├── tasks/         one module per model: class map, display names, notes
 │   │   ├── data/          hashing, de-dup manifest, group splits, gold set, dataset, transforms
 │   │   ├── models/        timm backbone factory
-│   │   ├── training/      config, training loop, CV / naive / final runs, metrics, linear probe (Model 1)
+│   │   ├── training/      config, training loop, CV / naive / final runs, metrics, linear probes (Model 1, Model 5)
 │   │   ├── evaluation/    gold-test evaluation, Grad-CAM (CNN and ViT), DINOv2 baseline
 │   │   ├── inference/     model artifact format, single-image predictor, heatmap PNG
 │   │   ├── pipeline.py    one-command CNN experiment (train --mode all)
@@ -56,9 +63,12 @@ The repo has three parts:
 │   │   └── services/      model registry, image validation
 │   └── tests/
 ├── frontend/              Next.js app: src/app (pages), src/components, src/lib/api.ts
-├── scripts/audit_dataset.py   read-only dataset audit
-├── docs/                  project plan, implementation plans, Model 1 experiment history (docs/model1/)
-├── models/                trained models go here (git-ignored)
+├── scripts/
+│   ├── download_models.py         fetch the trained weights from the GitHub release
+│   ├── check_thermal_palette.py   Model 5 preprocessing check (grayscale keeps the palette's order)
+│   └── audit_dataset.py           read-only dataset audit
+├── docs/                  project plan, implementation plans, Model 1 and Model 5 records, docs/models.md
+├── models/                trained models (git-ignored, except models.json, the download list)
 ├── data/processed/        generated manifests and gold set (git-ignored)
 └── Faulty_solar_panel/    raw dataset (git-ignored, never modified)
 ```
@@ -76,6 +86,17 @@ The repo has three parts:
 uv sync                                  # Python environment for ml + backend (CPU PyTorch)
 cd frontend && npm install && cd ..
 ```
+
+### Get the trained models
+
+The weights are not in git. They are assets of the GitHub release [`models-v1`](https://github.com/bilalqaisar1/SolarSense-AI/releases/tag/models-v1), listed with their SHA-256 in [models/models.json](models/models.json):
+
+```bash
+uv run python scripts/download_models.py           # every model, into models/<task>/<version>/
+uv run python scripts/download_models.py --task thermal_fault
+```
+
+The script uses only the Python standard library, checks each zip's SHA-256 before unpacking, and skips models already installed. Then go straight to [Run the app](#6-run-the-app). Licences differ per model (Model 5 is non-commercial research only); see [docs/models.md](docs/models.md).
 
 ## Model 1, step by step
 
@@ -142,7 +163,7 @@ This is how experiment [E1](docs/model1/experiments/E1-efficientnet-b0-finetune.
 
 ### 5. Install the model
 
-`train-probe` already writes into `models/rgb_condition/`. For a Colab run, download the `<version>` folder from Drive into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
+To use the published weights instead of training, see [Get the trained models](#get-the-trained-models). `train-probe` already writes into `models/rgb_condition/`. For a Colab run, download the `<version>` folder from Drive into `models/rgb_condition/`. You should end up with `models/rgb_condition/<version>/weights.pt` and `model_card.json`.
 
 If there are several versions, the API serves the one with the best **group cross-validation** macro-F1 recorded in its `model_card.json`. It never ranks by the gold test score, because that would be model selection on the test set. Versions without scores, such as smoke runs, rank last, and ties go to the newest. A folder missing `weights.pt` (for example a half-finished download) is skipped. To serve a specific version, set `SOLARSENSE_RGB_CONDITION_VERSION` in `backend/.env` (see [backend/.env.example](backend/.env.example)).
 
@@ -158,7 +179,7 @@ uv run uvicorn app.main:app --app-dir backend --reload     # API on http://local
 cd frontend && npm run dev                                  # web app on http://localhost:3000
 ```
 
-Open http://localhost:3000, click **Inspect photo**, drop in a panel photo and press **Analyze**. Keep **Explain (heatmap)** on to see where the model looked.
+Open http://localhost:3000, click **Inspect photo**, drop in a panel photo and press **Analyze**. Keep **Explain (heatmap)** on to see where the model looked. For Model 5, click **Inspect thermal** and drop in a thermal crop of one module; TIFF works too.
 
 To point the frontend at another API address, copy `frontend/.env.example` to `frontend/.env.local` and edit it.
 
@@ -194,11 +215,28 @@ Gold-test F1 per class for the served model:
 - **Gold played no part in the choice.** See [ADR-002](docs/model1/decisions.md#adr-002-serve-a-frozen-dinov2-vit-s14--linear-probe-as-model-1).
 - **E3 reproduces E2 exactly** after exporting the probe into a servable model. Because the gold numbers were already known from E2, they are a re-check of the same model, not a fresh test.
 
+## Model 5 results
+
+Model 5 classifies a thermal crop of one module into 10 PVF-10 patterns. It was run once, on 23 Dec 2026, exactly as pre-registered in [ADR-M5-001](docs/model5/decisions.md) before training. The full record is in [docs/model5/](docs/model5/README.md#results).
+
+| Set | What it measures | Result |
+|---|---|---|
+| PVF-10, 5-fold CV grouped by flight (selection) | macro-F1 | 0.743 ± 0.045 |
+| PVF-10 test: 1,138 crops from unseen flights | macro-F1 (95% CI) | **0.738** [0.701, 0.771] |
+| | accuracy (95% CI) | 0.794 [0.771, 0.818] |
+| sUAS-IR: another site and camera, 4 classes | balanced accuracy (95% CI) | **0.261** [0.208, 0.320] |
+| | healthy modules flagged as faulty | 57.6% |
+
+- **Within PVF-10:** substring open circuit (F1 0.97), short-circuited module (0.94) and junction box heat (0.88) are reliable. Dirt and debris are the weakest (0.57, 0.55).
+- **On sUAS-IR,** the model over-calls faults, mostly as junction box heat. It is a research prototype for PVF-10-like imagery, not a field-ready detector.
+- **The serving choice:** CV picked 224 px input, no augmentation and C = 0.1 out of 8 candidates; see [ADR-M5-002](docs/model5/decisions.md#adr-m5-002-protocol-run-results-and-the-served-model).
+- **The weights are for non-commercial research only** (PVF-10 licence).
+
 ## API
 
 The base URL is `http://localhost:8000`, with interactive docs at `/docs`.
 
-- `GET /api/v1/health` returns `{"status": "ok", "models": {"rgb_condition": {"available": true, "version": "..."}}}`.
+- `GET /api/v1/health` returns `{"status": "ok", "models": {"rgb_condition": {"available": true, "version": "..."}, "thermal_fault": {...}}}`.
 - `GET /api/v1/models` returns the model cards of the loaded models: classes, version and metrics.
 - `POST /api/v1/inspections/rgb-condition?explain=true` takes a multipart field `file` and returns:
 
@@ -216,9 +254,15 @@ The base URL is `http://localhost:8000`, with interactive docs at `/docs`.
 Errors return `{"detail": "..."}`:
 
 - 413: the file is over 10 MB.
-- 415: not a JPEG, PNG, WEBP or BMP image.
+- 415: not a JPEG, PNG, WEBP or BMP image (the thermal endpoint also accepts TIFF).
 - 422: the image is damaged and can't be decoded.
 - 503: no model is installed yet.
+
+`POST /api/v1/inspections/thermal-fault?explain=true` (Model 5) takes the same `file` field and also accepts TIFF, including 16-bit. Its response adds two fields:
+- `prediction.description`: what the predicted pattern typically looks like;
+- `input_png`: the grayscale crop the model saw, as a PNG data URL.
+
+The heatmap covers the whole crop, because Model 5 letterboxes instead of cropping.
 
 Here is an example with curl:
 
@@ -234,6 +278,8 @@ Every command accepts `--help`.
 - `uv run solarsense-ml train --mode all|cv|naive|final ...` fine-tunes a CNN (the fallback). It works on CPU but is slow; use a GPU for real runs.
 - `uv run solarsense-ml evaluate --artifact models/rgb_condition/<version> --gold data/processed/rgb_condition/gold_review.csv --data-root Faulty_solar_panel --out reports/eval` re-scores a model on the gold set.
 - `uv run solarsense-ml baseline-dinov2 --manifest ... --gold ... --data-root Faulty_solar_panel --out reports/dinov2` reproduces the metrics-only DINOv2 baseline (experiment E2).
+- `uv run solarsense-ml train-thermal ...` trains and evaluates Model 5 exactly as pre-registered; see [docs/model5/README.md](docs/model5/README.md#reproduce-the-training-run).
+- `uv run python scripts/check_thermal_palette.py` re-runs the Model 5 palette check on PVF-10 training crops.
 - `uv run solarsense-ml prepare-thermal ...` prepares the Model 5 thermal datasets: PVF-10 (Wang et al. 2024, non-commercial research only) and sUAS-IR (Schaefer 2026, CC BY 4.0). See [docs/model5/dataset_preparation.md](docs/model5/dataset_preparation.md).
 - `uv run python scripts/audit_dataset.py` runs the read-only dataset audit and writes `reports/dataset_audit/audit_report.csv`.
 
@@ -246,8 +292,9 @@ cd frontend && npm run lint && npm run build
 
 ## Adding the next model
 
-- **Another image classifier** (for example Model 5, thermal faults, or Model 6, EL defects):
+- **Another image classifier** (for example Model 6, EL defects):
   - Add `ml/src/solarsense_ml/tasks/<task>.py` (class map, display names, notes) and register it in `tasks/__init__.py`.
+  - If the images need their own input pipeline, add it to `data/transforms.py` and name it in the model card's `preprocessing` field, as Model 5 does (`thermal_gray_letterbox`). Cards without the field use Model 1's.
   - Add `ml/configs/<task>/<backbone>.yaml`.
   - `prepare-data`, `train`, `train-probe`, `evaluate` and `bundle` then work unchanged. Copy the Colab notebook and change the task name.
   - The API's model registry loads `models/<task>/<version>/` automatically.
@@ -259,11 +306,21 @@ cd frontend && npm run lint && npm run build
 - Model 2: RGB defect detector.
 - Model 3: panel segmentation and coverage.
 - Model 4: thermal panel detector.
-- Model 5: thermal fault classifier (in progress: data prepared, see [docs/model5/](docs/model5/)).
+- Model 5: thermal fault classifier (done, see [docs/model5/](docs/model5/)). A repairable/non-repairable flag is not served: the grouping could only be found in a secondary source.
 - Model 6: EL defect model.
 - Model 7: RGB + thermal fusion detector.
 
 Datasets, timeline and evaluation plans for each are in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+
+## Limits of Model 5
+
+- It is trained on PVF-10, so it is **non-commercial research only**.
+- It reads thermal patterns, not temperatures.
+- It expects one module per crop.
+- It flags many healthy modules on cameras unlike PVF-10's.
+- A repairability flag is not served, because the grouping could not be verified in the paper.
+
+Details: [docs/model5/README.md](docs/model5/README.md#limitations).
 
 ## Limits of Model 1
 

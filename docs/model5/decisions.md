@@ -107,3 +107,48 @@ After seeing internal-test or sUAS-IR results, there will be no:
 - re-running.
 
 Weak results are reported as they are. Any follow-up is a new, separately labelled experiment. Every reported number is copied from a file the run wrote.
+
+## ADR-M5-002: Protocol run results and the served model
+
+*23 December 2026. Written after the single run of ADR-M5-001. Every number is copied from `runs/thermal_fault/protocol_run/` (git-ignored); the full tables are in [README.md](README.md#results).*
+
+### What was run
+
+- **One run**, 18:36 to 19:26 on a laptop CPU, with `solarsense-ml train-thermal`.
+- The command checked both manifest SHA-256 values against the table above before starting.
+- The preprocessing check passed first: weighted colour spread per brightness bin 11.3, against a limit of 15 (`scripts/check_thermal_palette.py`, 500 training crops).
+
+### Selection
+
+- **Winner:** 224 px, no augmentation, C = 0.1, by the highest mean CV macro-F1 (0.743 ± 0.045). No tie-break was needed.
+- **Runner-up:** 224 px, no augmentation, C = 1.0, at 0.739.
+- **Augmentation** cut the train-to-CV gap from 0.218 to 0.189 but lowered CV to 0.723, so it was not chosen.
+
+### Results, each test set evaluated once
+
+| Set | Headline |
+|---|---|
+| PVF-10 CV (selection) | macro-F1 0.743 ± 0.045 |
+| PVF-10 `test` (1,138 crops) | macro-F1 **0.738** [0.701, 0.771], accuracy 0.794 [0.771, 0.818] |
+| sUAS-IR `direct` (3,131 crops) | balanced accuracy **0.261** [0.208, 0.320], macro-F1 over 4 labels 0.350 [0.269, 0.421], false-alarm rate 0.576 |
+
+### Decision
+
+**Serve `20261223-1913-dinov2_thermal_probe` as Model 5, with its limits stated wherever it appears.**
+- The API notes, the docs and the web page state that it was tested externally on only 4 classes and is for non-commercial research.
+- It is the only model the protocol produced, and it works within PVF-10's domain.
+- The external result shows that it does not yet generalise to other sites and cameras: it over-calls faults on healthy modules.
+- That result is reported, not tuned away. The protocol forbids retraining or changing thresholds, the class mapping or the preprocessing after seeing it.
+
+### Follow-ups
+
+These are possible new experiments, each to be labelled separately and evaluated on fresh terms:
+- augmentation or preprocessing aimed at cross-camera transfer, such as frame-level rather than per-crop contrast;
+- training on sUAS-IR-like data;
+- a GPU fine-tune.
+
+sUAS-IR has now been seen. A model tuned for it would need another external test set.
+
+### Repairability
+
+The planned repairable/irreparable flag is **not** served. The grouping was found only in a secondary source (a blog reproduction of the paper's Fig. 1); the paper itself was not accessible. See [README.md](README.md#repairability-not-served).
