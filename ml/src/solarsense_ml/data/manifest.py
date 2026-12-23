@@ -79,9 +79,15 @@ def build_manifest(data_root: Path, class_map: dict[str, str],
                     dup.union(i, j)
     df["dup_cluster"] = dup.dense_ids()
     df["group_id"] = grp.dense_ids()
+    return resolve_duplicates(df)[COLUMNS]
 
+
+def resolve_duplicates(df: pd.DataFrame, label_col: str = "label") -> pd.DataFrame:
+    """Within each dup_cluster: exclude every copy if the copies disagree on `label_col` ("label_conflict"),
+    otherwise keep the largest image (then first path) and mark the rest "duplicate". Rows already excluded
+    take no part. Modifies and returns `df`."""
     ok = df["exclude_reason"] == ""
-    n_labels = df[ok].groupby("dup_cluster")["label"].nunique()
+    n_labels = df[ok].groupby("dup_cluster")[label_col].nunique()
     conflicts = n_labels[n_labels > 1].index
     df.loc[ok & df["dup_cluster"].isin(conflicts), "exclude_reason"] = "label_conflict"
 
@@ -90,7 +96,7 @@ def build_manifest(data_root: Path, class_map: dict[str, str],
     reps = usable.sort_values(["area", "path"], ascending=[False, True]).groupby("dup_cluster").head(1).index
     df.loc[reps, "is_representative"] = True
     df.loc[(df["exclude_reason"] == "") & ~df["is_representative"], "exclude_reason"] = "duplicate"
-    return df[COLUMNS]
+    return df
 
 
 def read_manifest(path: Path) -> pd.DataFrame:

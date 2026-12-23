@@ -2,7 +2,7 @@
 
 A multi-modal solar panel fault and thermal inspector. Upload a picture of a solar panel and get its condition, the probability of every class, and a heatmap showing what the model based its answer on.
 
-**Status:** Model 1 (RGB condition classifier) is built, trained, evaluated and served. It covers data preparation, honest evaluation, training, a FastAPI service and a Next.js web app. The served model is a frozen **DINOv2 ViT-S/14 with a linear head**. It was chosen over a fine-tuned EfficientNet-B0 by group cross-validation, and the full experiment history is in [docs/model1/](docs/model1/). See [Model 1 results](#model-1-results). Models 2–7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
+**Status:** Model 1 (RGB condition classifier) is built, trained, evaluated and served. It covers data preparation, honest evaluation, training, a FastAPI service and a Next.js web app. The served model is a frozen **DINOv2 ViT-S/14 with a linear head**. It was chosen over a fine-tuned EfficientNet-B0 by group cross-validation, and the full experiment history is in [docs/model1/](docs/model1/). See [Model 1 results](#model-1-results). Model 5 (thermal fault classifier) is in progress: its datasets are prepared and split, and no model is trained yet ([docs/model5/](docs/model5/)). Models 2–4, 6 and 7 are planned; the full project plan is in [docs/RESEARCH_REPORT.md](docs/RESEARCH_REPORT.md).
 
 ## What works today
 
@@ -234,6 +234,7 @@ Every command accepts `--help`.
 - `uv run solarsense-ml train --mode all|cv|naive|final ...` fine-tunes a CNN (the fallback). It works on CPU but is slow; use a GPU for real runs.
 - `uv run solarsense-ml evaluate --artifact models/rgb_condition/<version> --gold data/processed/rgb_condition/gold_review.csv --data-root Faulty_solar_panel --out reports/eval` re-scores a model on the gold set.
 - `uv run solarsense-ml baseline-dinov2 --manifest ... --gold ... --data-root Faulty_solar_panel --out reports/dinov2` reproduces the metrics-only DINOv2 baseline (experiment E2).
+- `uv run solarsense-ml prepare-thermal ...` prepares the Model 5 thermal datasets: PVF-10 (Wang et al. 2024, non-commercial research only) and sUAS-IR (Schaefer 2026, CC BY 4.0). See [docs/model5/dataset_preparation.md](docs/model5/dataset_preparation.md).
 - `uv run python scripts/audit_dataset.py` runs the read-only dataset audit and writes `reports/dataset_audit/audit_report.csv`.
 
 ## Tests
@@ -258,7 +259,7 @@ cd frontend && npm run lint && npm run build
 - Model 2: RGB defect detector.
 - Model 3: panel segmentation and coverage.
 - Model 4: thermal panel detector.
-- Model 5: thermal fault classifier.
+- Model 5: thermal fault classifier (in progress: data prepared, see [docs/model5/](docs/model5/)).
 - Model 6: EL defect model.
 - Model 7: RGB + thermal fusion detector.
 

@@ -29,6 +29,20 @@ def _prepare_data(args: argparse.Namespace) -> None:
     print(f"wrote {args.out / 'manifest.csv'}\nreview the gold set: {html_path}\n  then edit: {csv_path}")
 
 
+def _prepare_thermal(args: argparse.Namespace) -> None:
+    from solarsense_ml.data.thermal import prepare_thermal
+
+    s = prepare_thermal(args.pvf10_root, args.suas_ir_root, args.out, args.segment_gap, args.test_fraction,
+                        args.folds, args.seed)
+    p, u = s["pvf10"], s["suas_ir"]
+    print(f"PVF-10: {p['images']} crops, {p['usable']} usable, exclusions {p['exclusions']}; "
+          f"{p['frames']} frames in {p['flight_segments']} flight segments; test share {p['test_share']:.1%}")
+    print(pd.DataFrame(p["counts"]).T.to_string())
+    print(f"sUAS-IR: {u['images']} crops; external test {u['external_test']}; exclusions {u['exclusions']}")
+    print(f"checks passed: group-disjoint, every class in test and every fold, no image in both datasets\n"
+          f"wrote {args.out}")
+
+
 def _train(args: argparse.Namespace) -> None:
     from solarsense_ml.data.manifest import read_manifest
     from solarsense_ml.training.config import load_config
@@ -112,6 +126,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=42)
     p.set_defaults(func=_prepare_data)
+
+    p = sub.add_parser("prepare-thermal", help="Model 5: PVF-10 + sUAS-IR manifests, flight-segment split, CV folds")
+    p.add_argument("--pvf10-root", type=Path, required=True, help="the PVF_10_Ori folder")
+    p.add_argument("--suas-ir-root", type=Path, required=True, help="the PV_Fault_Classification_Dataset folder")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--segment-gap", type=int, default=120, help="seconds without a frame that start a new segment")
+    p.add_argument("--test-fraction", type=float, default=0.2)
+    p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--seed", type=int, default=42)
+    p.set_defaults(func=_prepare_thermal)
 
     p = sub.add_parser("train", help="cross-validate, train and evaluate a model")
     p.add_argument("--config", type=Path, required=True)
