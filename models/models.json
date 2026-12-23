@@ -1,0 +1,36 @@
+{
+  "release": "models-v1",
+  "repo": "bilalqaisar1/SolarSense-AI",
+  "artifacts": [
+    {
+      "task": "rgb_condition",
+      "version": "20261222-2214-dinov2_probe",
+      "role": "served",
+      "backbone": "vit_small_patch14_dinov2.lvd142m",
+      "file": "rgb_condition-20261222-2214-dinov2_probe.zip",
+      "bytes": 80381451,
+      "sha256": "ca7d36b2c40ef80cdbd3d1c6f645104d23d102a210b5954d90a15bf1d93f32a3",
+      "licence": "Trained on the Kaggle dataset pythonafroz/solar-panel-images, whose licence is listed as Unknown: shared for coursework and research only. No images are included."
+    },
+    {
+      "task": "rgb_condition",
+      "version": "20261222-2104-efficientnet_b0",
+      "role": "fallback",
+      "backbone": "efficientnet_b0",
+      "file": "rgb_condition-20261222-2104-efficientnet_b0.zip",
+      "bytes": 15101914,
+      "sha256": "2ea3dd698adf64928f8792a37c146e6d324f604fb15a166c60800820766dc14e",
+      "licence": "Trained on the Kaggle dataset pythonafroz/solar-panel-images, whose licence is listed as Unknown: shared for coursework and research only. No images are included."
+    },
+    {
+      "task": "thermal_fault",
+      "version": "20261223-1913-dinov2_thermal_probe",
+      "role": "served",
+      "backbone": "vit_small_patch14_dinov2.lvd142m",
+      "file": "thermal_fault-20261223-1913-dinov2_thermal_probe.zip",
+      "bytes": 80388034,
+      "sha256": "c1814e926148d883bb4c51b731eb4970ef6f4a8d1d580b064641b7a3041818cd",
+      "licence": "Trained on PVF-10 (Wang et al. 2024, Applied Energy 376, 124187): non-commercial research only; commercial use needs a written licence from the PVF-10 rights holders. Cite the paper."
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 /reports/
 models/*
 !models/.gitkeep
+!models/models.json
 *.zip
 
 # --- Python ---
